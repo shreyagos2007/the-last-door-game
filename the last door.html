@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nani Ghar - Escape</title>
+<style>
+html,body{margin:0;height:100%;background:#0b0d0a;color:#c9c3a8;font-family:Georgia,serif}
+#wrap{position:relative;max-width:960px;margin:0 auto;height:100%;display:flex;align-items:center;justify-content:center}
+canvas{width:100%;max-height:100vh;aspect-ratio:8/5;image-rendering:pixelated;background:#000}
+#ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:rgba(8,9,7,.9);padding:24px;cursor:pointer}
+#ov h1{font-size:clamp(28px,6vw,52px);margin:0 0 14px;font-weight:400}
+#ov p{max-width:46ch;line-height:1.55;margin:6px 0}
+#ov b{color:#d4a93a;font-weight:400}
+#ov .go{margin-top:18px;padding:10px 22px;border:1px solid #8a1c1c;color:#e8dfc0}
+</style>
+</head>
+<body>
+<div id="wrap">
+<canvas id="c" tabindex="0"></canvas>
+<div id="ov">
+<h1 id="t">Nani Ghar</h1>
+<p id="d">Nani's house has one locked door. Find <b>3 keys</b>, then reach the door at the bottom of the house. She hears you when you run.</p>
+<p><b>W A S D</b> move &nbsp; <b>Arrow keys / mouse</b> look &nbsp; <b>Shift</b> run (loud) &nbsp; <b>C</b> sneak (quiet)</p>
+<div class="go" id="b">Click to start</div>
+</div>
+</div>
+<script>
+const M=[
+"################",
+"#..#.....#.....#",
+"#..#.###.#.###.#",
+"#..........#...#",
+"#.####.###.#.###",
+"#......#...#...#",
+"###.####.###.#.#",
+"#...#......#.#.#",
+"#.###.####.#.#.#",
+"#.....#..#...#.#",
+"#.#####.##.###.#",
+"#.......#......#",
+"#.#####...####.#",
+"########E#######"];
+const W=16,H=14,SW=480,SH=300,EXIT=[8.5,13.5];
+const cv=document.getElementById('c'),g=cv.getContext('2d');cv.width=SW;cv.height=SH;g.imageSmoothingEnabled=false;
+const ov=document.getElementById('ov');
+const zb=new Array(SW);
+let P,G,keys,items,state='menu',msg='',msgT=0,K={},hb=0,AC;
+
+function wall(x,y){return M[y|0]?.[x|0]!=='.'}
+function bfs(sx,sy,tx,ty){
+  const q=[[sx,sy]],pr={};pr[sy*W+sx]=-1;
+  while(q.length){const[x,y]=q.shift();if(x===tx&&y===ty)break;
+    for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1]]){const nx=x+a,ny=y+b;
+      if(M[ny]?.[nx]==='.'&&!((ny*W+nx)in pr)){pr[ny*W+nx]=y*W+x;q.push([nx,ny])}}}
+  if(!((ty*W+tx)in pr))return null;
+  const p=[];let c=ty*W+tx;while(c!==-1){p.unshift([c%W,(c/W)|0]);c=pr[c]}return p;
+}
+function cells(minD){const a=[];for(let y=0;y<H;y++)for(let x=0;x<W;x++)
+  if(M[y][x]==='.'&&Math.hypot(x-1,y-1)>minD&&bfs(1,1,x,y))a.push([x,y]);return a}
+function reset(){
+  P={x:1.5,y:1.5,a:.5,noise:0};
+  G={x:13.5,y:11.5,mode:0,tx:-1,ty:-1,lost:0,path:[],pt:0};
+  const c=cells(4).sort(()=>Math.random()-.5);
+  items=c.slice(0,3).map(([x,y])=>({x:x+.5,y:y+.5,k:1}));
+  keys=0;say('Find 3 keys. The door is at the bottom of the house.',5);
+}
+function say(m,t=3){msg=m;msgT=t}
+function mk(w,h,f){const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'));return c}
+const gSpr=mk(32,64,c=>{
+  c.fillStyle='#3b3340';c.beginPath();c.moveTo(8,26);c.lineTo(24,26);c.lineTo(30,64);c.lineTo(2,64);c.fill();
+  c.fillStyle='#4a4152';c.fillRect(5,26,5,22);c.fillRect(22,26,5,22);
+  c.fillStyle='#bfb59c';c.beginPath();c.arc(16,15,8,0,7);c.fill();
+  c.fillStyle='#cfcfcf';c.beginPath();c.arc(16,9,9,Math.PI,0);c.fill();c.beginPath();c.arc(16,2,4,0,7);c.fill();
+  c.fillStyle='#b01818';c.fillRect(12,14,2,2);c.fillRect(18,14,2,2);
+  c.fillStyle='#2a0f0f';c.fillRect(14,20,4,1);
+  c.fillStyle='#6b4a2a';c.fillRect(26,30,3,22);
+});
+const kSpr=mk(16,16,c=>{
+  c.fillStyle='#d4a93a';c.beginPath();c.arc(8,4,4,0,7);c.fill();
+  c.fillRect(7,7,2,8);c.fillRect(9,11,3,2);c.fillRect(9,14,2,2);
+  c.fillStyle='#0b0d0a';c.fillRect(7,3,2,2);
+});
+function beep(f,d=.15,v=.08){if(!AC)return;const o=AC.createOscillator(),n=AC.createGain();
+  o.type='triangle';o.frequency.value=f;n.gain.value=v;o.connect(n);n.connect(AC.destination);
+  o.start();n.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+d);o.stop(AC.currentTime+d)}
+
+function free(x,y){const r=.22;return!wall(x-r,y-r)&&!wall(x+r,y-r)&&!wall(x-r,y+r)&&!wall(x+r,y+r)}
+const k=c=>K[c]?1:0;
+
+function update(dt){
+  const run=k('ShiftLeft')||k('ShiftRight'),sneak=k('KeyC')||k('ControlLeft');
+  P.a+=(k('ArrowRight')-k('ArrowLeft'))*2.2*dt;
+  const fw=k('KeyW')+k('ArrowUp')-k('KeyS')-k('ArrowDown'),st=k('KeyD')-k('KeyA');
+  let dx=Math.cos(P.a)*fw-Math.sin(P.a)*st,dy=Math.sin(P.a)*fw+Math.cos(P.a)*st;
+  const l=Math.hypot(dx,dy),sp=run?3.4:sneak?1.3:2.3;
+  P.noise=l?(run?1:sneak?.15:.5):0;
+  if(l){dx=dx/l*sp*dt;dy=dy/l*sp*dt;if(free(P.x+dx,P.y))P.x+=dx;if(free(P.x,P.y+dy))P.y+=dy}
+
+  for(let i=items.length-1;i>=0;i--)if(Math.hypot(items[i].x-P.x,items[i].y-P.y)<.6){
+    items.splice(i,1);keys++;beep(880,.3,.15);say(keys<3?`Key ${keys} of 3 found.`:'All keys found. Get to the door.',3)}
+  if(Math.hypot(EXIT[0]-P.x,EXIT[1]-P.y)<1.3){
+    if(keys>=3)return end(true);else say('The door is locked. You need 3 keys.',1)}
+
+  // Granny
+  const ex=P.x-G.x,ey=P.y-G.y,d=Math.hypot(ex,ey);
+  let see=d<8;
+  for(let s=.2;see&&s<d;s+=.15)if(wall(G.x+ex/d*s,G.y+ey/d*s))see=false;
+  if((see&&d<6.5)||d<6*P.noise){G.mode=1;G.lost=0;G.tx=P.x|0;G.ty=P.y|0}
+  else if(G.mode===1){G.lost+=dt;if(G.lost>5){G.mode=0;G.tx=-1}}
+  const gx=G.x|0,gy=G.y|0;
+  if(G.mode===0&&(G.tx<0||(gx===G.tx&&gy===G.ty))){
+    let t;do{t=[1+Math.random()*(W-2)|0,1+Math.random()*(H-2)|0]}while(M[t[1]][t[0]]!=='.');
+    G.tx=t[0];G.ty=t[1];G.pt=0}
+  G.pt-=dt;if(G.pt<=0){G.path=bfs(gx,gy,G.tx,G.ty)||[];G.pt=.25}
+  const n=G.path[1];
+  if(n){const mx=n[0]+.5-G.x,my=n[1]+.5-G.y,md=Math.hypot(mx,my),s=Math.min((G.mode?2.5:1.3)*dt,md);
+    if(md>.01){G.x+=mx/md*s;G.y+=my/md*s}}
+  if(G.mode&&d<9){hb-=dt;if(hb<=0){beep(55,.12,.3);hb=.25+d*.07}}
+  if(d<.6)end(false);
+  if(msgT>0)msgT-=dt;
+}
+function end(win){
+  state=win?'win':'dead';document.exitPointerLock?.();
+  document.getElementById('t').textContent=win?'You got out':'Nani caught you';
+  document.getElementById('d').textContent=win?'The door opens and the night air hits you. Nani stays inside.':'The last thing you hear is the bat on the floorboards.';
+  document.getElementById('b').textContent='Click to play again';ov.style.display='flex';
+}
+
+function render(){
+  g.fillStyle='#0a0b09';g.fillRect(0,0,SW,SH/2);
+  const gr=g.createLinearGradient(0,SH/2,0,SH);gr.addColorStop(0,'#050504');gr.addColorStop(1,'#1a1712');
+  g.fillStyle=gr;g.fillRect(0,SH/2,SW,SH/2);
+  const dx=Math.cos(P.a),dy=Math.sin(P.a),px=-dy*.66,py=dx*.66;
+  for(let x=0;x<SW;x++){
+    const cx=2*x/SW-1,rx=dx+px*cx,ry=dy+py*cx;
+    let mx=P.x|0,my=P.y|0;const ax=Math.abs(1/rx),ay=Math.abs(1/ry);
+    let sx,sy,sdx,sdy,side=0;
+    if(rx<0){sx=-1;sdx=(P.x-mx)*ax}else{sx=1;sdx=(mx+1-P.x)*ax}
+    if(ry<0){sy=-1;sdy=(P.y-my)*ay}else{sy=1;sdy=(my+1-P.y)*ay}
+    while(M[my][mx]==='.'){if(sdx<sdy){sdx+=ax;mx+=sx;side=0}else{sdy+=ay;my+=sy;side=1}}
+    const pd=side?sdy-ay:sdx-ax;zb[x]=pd;
+    let wx=side?P.x+pd*rx:P.y+pd*ry;wx-=Math.floor(wx);
+    const lh=SH/pd|0,tex=(wx*6%1<.06)?.6:1;
+    const sh=Math.min(1,1.4/(1+pd*pd*.18))*(side?.7:1)*tex;
+    const c=M[my][mx]==='E'?[130,70,40]:[96,92,72];
+    g.fillStyle=`rgb(${c[0]*sh|0},${c[1]*sh|0},${c[2]*sh|0})`;
+    g.fillRect(x,(SH-lh)/2,1,lh);
+  }
+  const inv=1/(px*dy-dx*py);
+  const list=[...items,{x:G.x,y:G.y,k:0}].sort((a,b)=>Math.hypot(b.x-P.x,b.y-P.y)-Math.hypot(a.x-P.x,a.y-P.y));
+  for(const s of list){
+    const sx=s.x-P.x,sy=s.y-P.y,tx=inv*(dy*sx-dx*sy),ty=inv*(-py*sx+px*sy);
+    if(ty<.2)continue;
+    const spr=s.k?kSpr:gSpr,h=SH/ty*(s.k?.22:.9),w=h*(spr.width/spr.height);
+    const floorY=SH/2+SH/ty/2,top=floorY-h-(s.k?SH/ty*.2+Math.sin(performance.now()/300)*2:0);
+    const x0=SW/2*(1+tx/ty)-w/2;
+    g.globalAlpha=Math.min(1,1.6/(1+ty*ty*.15));
+    for(let c=Math.max(0,x0|0);c<Math.min(SW,x0+w);c++)
+      if(ty<zb[c])g.drawImage(spr,((c-x0)/w*spr.width)|0,0,1,spr.height,c,top,1,h);
+    g.globalAlpha=1;
+  }
+  const v=g.createRadialGradient(SW/2,SH/2,SH*.15,SW/2,SH/2,SH*.8);
+  v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(1,'rgba(0,0,0,.85)');g.fillStyle=v;g.fillRect(0,0,SW,SH);
+  if(G.mode){g.fillStyle='rgba(138,28,28,'+(.1+.06*Math.sin(performance.now()/120))+')';g.fillRect(0,0,SW,SH)}
+  g.font='14px Georgia';g.fillStyle='#d4a93a';g.fillText(`Keys ${keys}/3`,10,20);
+  g.fillStyle='#c9c3a8';g.fillText(K.ShiftLeft?'Running (loud)':K.KeyC?'Sneaking':'',10,38);
+  if(msgT>0){g.textAlign='center';g.fillText(msg,SW/2,SH-20);g.textAlign='left'}
+}
+
+let last=performance.now();
+function loop(t){const dt=Math.min(.05,(t-last)/1000);last=t;
+  if(state==='play')update(dt);if(P)render();requestAnimationFrame(loop)}
+ov.onclick=()=>{AC=AC||new(window.AudioContext||window.webkitAudioContext)();reset();state='play';ov.style.display='none';cv.focus();cv.requestPointerLock?.()};
+addEventListener('keydown',e=>{K[e.code]=true;if(e.code.startsWith('Arrow')||e.code==='Space')e.preventDefault()});
+addEventListener('keyup',e=>K[e.code]=false);
+addEventListener('blur',()=>K={});
+addEventListener('mousemove',e=>{if(document.pointerLockElement===cv&&state==='play')P.a+=e.movementX*.0025});
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
